@@ -1,0 +1,22 @@
+{
+  "name": "safe-deployer",
+  "version": "1.0.0",
+  "description": "Deploy and derive Polymarket Gnosis Safe proxy wallets directly via the on-chain SafeProxyFactory (no Polymarket SDK).",
+  "license": "MIT",
+  "private": true,
+  "type": "commonjs",
+  "bin": {
+    "derive-safe": "src/derive-safe.js",
+    "deploy-safe": "src/deploy-safe.js"
+  },
+  "scripts": {
+    "derive": "node --env-file-if-exists=.env src/derive-safe.js",
+    "deploy": "node --env-file-if-exists=.env src/deploy-safe.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  }
+}
