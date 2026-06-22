@@ -5,10 +5,13 @@
  * deploy-safe.js — Deploy a Polymarket Gnosis Safe directly via the on-chain
  * SafeProxyFactory, with NO Polymarket SDK/client (viem only).
  *
- * Flow: derive address -> cross-check vs on-chain computeProxyAddress -> owner signs
- * EIP-712 CreateProxy -> submit createProxy -> verify code at the Safe address.
+ * The owner EOA signs the EIP-712 CreateProxy message AND submits the transaction,
+ * paying its own gas. There is no relayer / gas-payer delegation.
  *
- * Config comes from env (see .env.example). Pass private keys via env, not argv.
+ * Flow: derive address -> cross-check vs on-chain computeProxyAddress -> owner signs
+ * EIP-712 CreateProxy -> owner submits createProxy -> verify code at the Safe address.
+ *
+ * Config comes from env (see .env.example). Pass the private key via env, not argv.
  *
  * Usage:
  *   npm run deploy              # broadcast
@@ -43,16 +46,14 @@ async function main() {
 
   const RPC_URL = process.env.RPC_URL;
   const OWNER_PK = process.env.PRIVATE_KEY;
-  const SUBMITTER_PK = process.env.SUBMITTER_PRIVATE_KEY || OWNER_PK;
   const CHAIN_ID = Number(process.env.CHAIN_ID || 137);
 
   if (!RPC_URL) fail("set RPC_URL (a Polygon/Amoy RPC endpoint)");
-  if (!OWNER_PK) fail("set PRIVATE_KEY (the EOA that will own the Safe)");
+  if (!OWNER_PK) fail("set PRIVATE_KEY (the EOA that will own the Safe and pay gas)");
   const chain = CHAINS[CHAIN_ID];
   if (!chain) fail(`unsupported CHAIN_ID ${CHAIN_ID} (use 137 = Polygon, 80002 = Amoy)`);
 
   const owner = privateKeyToAccount(normalizeKey(OWNER_PK));
-  const submitter = privateKeyToAccount(normalizeKey(SUBMITTER_PK));
   const publicClient = createPublicClient({ chain, transport: http(RPC_URL) });
 
   // Sanity: the RPC must actually be on the chain we think it is.
@@ -73,12 +74,7 @@ async function main() {
 
   console.log(`Chain:      ${chain.name} (${CHAIN_ID})`);
   console.log(`Factory:    ${FACTORY}`);
-  console.log(`Owner EOA:  ${owner.address}`);
-  console.log(
-    `Submitter:  ${submitter.address}${
-      submitter.address === owner.address ? "  (= owner)" : "  (paying gas for owner)"
-    }`
-  );
+  console.log(`Owner EOA:  ${owner.address}  (signs + pays gas)`);
   console.log(`Safe addr:  ${safe}  (verified vs on-chain ✓)`);
 
   // CREATE2 is idempotent — bail early if already deployed.
@@ -89,7 +85,7 @@ async function main() {
   }
 
   // 2) Owner signs the EIP-712 CreateProxy message.
-  //    Zero payment/receiver = self-funded deploy (no relayer reimbursement).
+  //    payment/paymentReceiver are zero: the owner pays its own gas (no relayer).
   const domain = { name: EIP712_DOMAIN_NAME, chainId: CHAIN_ID, verifyingContract: FACTORY };
   const message = { paymentToken: zeroAddress, payment: 0n, paymentReceiver: zeroAddress };
   const sig = await owner.signTypedData({
@@ -109,14 +105,14 @@ async function main() {
     return;
   }
 
-  // Preflight: the submitter needs gas.
-  const bal = await publicClient.getBalance({ address: submitter.address });
-  console.log(`Submitter balance: ${formatEther(bal)} ${chain.nativeCurrency.symbol}`);
+  // Preflight: the owner needs gas to submit.
+  const bal = await publicClient.getBalance({ address: owner.address });
+  console.log(`Owner balance: ${formatEther(bal)} ${chain.nativeCurrency.symbol}`);
   if (bal === 0n)
-    fail(`submitter ${submitter.address} has 0 ${chain.nativeCurrency.symbol} — fund it for gas`);
+    fail(`owner ${owner.address} has 0 ${chain.nativeCurrency.symbol} — fund it for gas`);
 
-  // 3) Submit createProxy from the submitter account.
-  const wallet = createWalletClient({ account: submitter, chain, transport: http(RPC_URL) });
+  // 3) Owner submits createProxy and pays gas.
+  const wallet = createWalletClient({ account: owner, chain, transport: http(RPC_URL) });
   console.log("\nSubmitting createProxy ...");
   let hash;
   try {

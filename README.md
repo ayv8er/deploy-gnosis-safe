@@ -13,7 +13,8 @@ to the address the CLOB validates as `POLY_GNOSIS_SAFE`.
 Source of truth: [`Polymarket/proxy-factories` → `SafeProxyFactory.sol`](https://github.com/Polymarket/proxy-factories/blob/main/packages/safe-factory/contracts/SafeProxyFactory.sol).
 
 - `createProxy(...)` recovers the **owner from an EIP-712 signature** — *not* `msg.sender`.
-  So the Safe is owned by whoever signs; anyone can submit the tx and pay gas.
+  This tool has that same owner EOA submit the transaction and pay its own gas (no relayer
+  or gas-payer delegation).
 - `salt = keccak256(abi.encode(owner))`, and the address is
   `CREATE2(factory, salt, initCodeHash)`.
 - The deployed wallet is a **1-of-1 Gnosis Safe** owned by the signer.
@@ -53,19 +54,15 @@ npm run deploy                # broadcast
 
 | Var | Required | Default | Notes |
 |---|---|---|---|
-| `RPC_URL` | yes | — | Polygon/Amoy RPC endpoint |
+| `RPC_URL` | yes | — | Polygon RPC endpoint |
 | `PRIVATE_KEY` | yes | — | EOA that will **own** the Safe (signs `CreateProxy`) |
-| `SUBMITTER_PRIVATE_KEY` | no | `PRIVATE_KEY` | Gas payer. Set to deploy on someone else's behalf |
 | `CHAIN_ID` | no | `137` | `137` = Polygon, `80002` = Amoy testnet |
 
 ## Notes
 
-- **Owner = the signer** (`PRIVATE_KEY`), not the submitter. To deploy *for* someone, have
-  them set `PRIVATE_KEY`; you set `SUBMITTER_PRIVATE_KEY` to pay gas.
+- **Owner = the signer** (`PRIVATE_KEY`).
 - **Idempotent**: if the Safe already exists the script reports and exits (a real re-submit
   reverts with `create2 call failed`).
 - The deploy script cross-checks its offline address against the factory's on-chain
   `computeProxyAddress` and aborts on any mismatch.
 - Private keys are read from **env, not argv**, so they don't leak into shell history.
-- `payment` / `paymentReceiver` are zeroed (self-funded). They exist so a gasless relayer can
-  be reimbursed from the new Safe — not needed when you pay your own gas.
